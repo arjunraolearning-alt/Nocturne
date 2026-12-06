@@ -1,0 +1,7 @@
+{
+  "appId": "local.nocturne.player",
+  "appName": "Nocturne",
+  "webDir": "www",
+  "backgroundColor": "#121214",
+  "server": { "androidScheme": "https" }
+}
