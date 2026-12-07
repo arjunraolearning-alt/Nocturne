@@ -1,0 +1,24 @@
+{
+  "name": "nocturne-mac",
+  "productName": "Nocturne",
+  "version": "3.0.0",
+  "description": "Nocturne music player for Mac",
+  "author": "AJ",
+  "main": "main.js",
+  "private": true,
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "local.nocturne.mac",
+    "productName": "Nocturne",
+    "files": ["main.js", "package.json"],
+    "mac": {
+      "category": "public.app-category.music",
+      "icon": "build/icon.png",
+      "identity": null,
+      "target": [{ "target": "dir", "arch": ["arm64"] }]
+    }
+  }
+}
