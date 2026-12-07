@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [mac-main.js, mac-package.json, .github/workflows/mac.yml]
+    paths: [mac-main.js, mac-preload.js, mac-package.json, .github/workflows/mac.yml]
 permissions:
   contents: write
 jobs:
@@ -16,6 +16,7 @@ jobs:
           mkdir -p mac/build
           cp mac-main.js mac/main.js
           cp mac-package.json mac/package.json
+          cp mac-preload.js mac/preload.js
           cp icon-512.png mac/build/icon.png
       - uses: actions/setup-node@v4
         with:
