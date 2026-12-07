@@ -1,0 +1,42 @@
+name: Build Nocturne for Mac
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [mac-main.js, mac-package.json, .github/workflows/mac.yml]
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Arrange files
+        run: |
+          mkdir -p mac/build
+          cp mac-main.js mac/main.js
+          cp mac-package.json mac/package.json
+          cp icon-512.png mac/build/icon.png
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the app
+        working-directory: mac
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm install
+          npx electron-builder --mac --arm64 --publish never
+      - name: Sign for this Mac and pack the DMG
+        working-directory: mac
+        run: |
+          APP=$(find dist -maxdepth 2 -name 'Nocturne.app' | head -1)
+          echo "App: $APP"
+          codesign --force --deep --sign - "$APP"
+          mkdir -p dmg && cp -R "$APP" dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname Nocturne -srcfolder dmg -ov -format UDZO Nocturne-Mac.dmg
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mac-${{ github.run_number }}
+          name: Nocturne for Mac ${{ github.run_number }}
+          files: mac/Nocturne-Mac.dmg
