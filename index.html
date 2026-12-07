@@ -618,6 +618,7 @@ async function chart(){const j=await api('videos',{part:'snippet,contentDetails,
  return j.items.map(v=>{const t=tk(v.id,v.snippet.title,v.snippet.channelTitle,v.snippet.channelId);t.dur=isoDur(v.contentDetails.duration);if(v.status?.embeddable===false)t.bad=1;return t}).filter(t=>!t.bad)}
 views.home=()=>{const w=page(el('div',{class:'muted'},greeting()),el('h1',{},'Listen Now'));
  if(!db.key)w.append(setupCard());
+ const pc=premiumCard();if(pc)w.append(pc);
  if(db.recent.length)w.append(shelf('Recently Played',songCards(db.recent.slice(0,14),'Recently Played'),()=>go('recent')));
  const mp=mostPlayed();if(mp.length>=3)w.append(shelf('Your Most Played',songCards(mp.slice(0,14),'Most Played'),()=>go('most')));
  const lib=[];if(db.liked.length)lib.push(card({art:cover(db.liked),title:'Liked Songs',sub:db.liked.length+' songs',onclick:()=>go('liked'),onplay:()=>playAll(db.liked,false,'Liked Songs')}));
@@ -655,6 +656,14 @@ views.pl=()=>{const p=playlist(view.a.id);if(!p)return page(el('h1',{},'Playlist
  const w=page(hero(cover(L),p.name,['Playlist',total(L)],acts));
  w.append(L.length?trackList(L,{ctxName:p.name,own:1,each:(t,i)=>({onRemove:()=>{L.splice(i,1);save();render(true);renderSide()},removeLabel:'Remove from Playlist'}),reorder:(a,c)=>{const[x]=L.splice(a,1);L.splice(c,0,x);save();render(true)}}):el('p',{class:'muted'},'Empty. Right-click any song → Add to Playlist, or drag a song onto this playlist in the sidebar.'));
  enrich(L);return w};
+/* Mac app only: sign in to YouTube inside the app so YouTube Premium removes ads */
+let ytSigned=null;
+function premiumCard(always){const M=window.nocturneMac;if(!M||ytSigned===null||(ytSigned&&!always))return null;
+ return el('div',{class:'card-box'},el('h3',{},ytSigned?'YouTube Premium':'Use your YouTube Premium'),
+  el('p',{},ytSigned?'You are signed in to YouTube in this app. If your account has Premium, YouTube shows no ads.':'This app is not signed in to YouTube, so YouTube shows ads. Sign in with your Premium account to remove them.'),
+  el('div',{class:'row'},ytSigned?el('button',{class:'btn',onclick:async()=>{await M.signOut()}},'Sign Out of YouTube'):
+   el('button',{class:'btn primary',onclick:async()=>{const ok=await M.signIn();ytSigned=!!ok;toast(ok?'Signed in to YouTube':'Not signed in');render(true)}},'Sign in to YouTube')))}
+if(window.nocturneMac)window.nocturneMac.status().then(v=>{ytSigned=!!v;if(['home','settings'].includes(view.n))render(true)}).catch(()=>{});
 /* offline songs: audio files stored inside the app */
 const mb=n=>n>1e9?(n/1e9).toFixed(1)+' GB':Math.max(1,Math.round(n/1e6))+' MB';
 async function importFiles(files){files=files.filter(f=>/^audio\//.test(f.type)||/\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|webm)$/i.test(f.name));
@@ -713,7 +722,7 @@ views.ypl=()=>{const{id}=view.a;const body=el('div',{},el('div',{class:'loading'
 const ACCENTS=['#fa2d48','#8b7cff','#0a84ff','#30d158','#ff9f0a','#ff5fa2'];
 const REGIONS=['US','IN','GB','CA','AU','DE','FR','JP','KR','BR','MX','ID','PH','AE'];
 function applyAccent(){document.documentElement.style.setProperty('--accent',db.accent)}
-views.settings=()=>{const w=page(el('h1',{},'Settings'));
+views.settings=()=>{const w=page(el('h1',{},'Settings'));const pc=premiumCard(true);if(pc)w.append(pc);
  const keyIn=el('input',{class:'field',type:'password',placeholder:'Paste your YouTube Data API v3 key',value:db.key,spellcheck:'false'});
  w.append(el('div',{class:'card-box'},el('h3',{},'YouTube API key'),el('p',{},db.key?'Saved on this computer. You only enter it once.':'Needed for search and charts. Playing a pasted link works without it.'),el('div',{class:'row'},keyIn,el('button',{class:'btn primary',onclick:async()=>{db.key=keyIn.value.trim();save();if(!db.key)return toast('Key removed');try{await api('videos',{part:'id',id:'dQw4w9WgXcQ'},0);toast('Key works ✓')}catch(e){toast(e.message)}}},'Save & Test'))));
  w.append(el('div',{class:'card-box'},el('h3',{},'Appearance & region'),el('div',{class:'row'},...ACCENTS.map(c=>el('button',{class:'sw'+(c===db.accent?' on':''),style:'background:'+c,title:c,onclick:()=>{db.accent=c;save();applyAccent();render(true)}}))),

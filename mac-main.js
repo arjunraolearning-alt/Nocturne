@@ -1,6 +1,6 @@
 // Nocturne for Mac. A native shell that loads the live Nocturne site,
 // so every update to index.html reaches the app without a new download.
-const {app,BrowserWindow,Menu,shell,screen}=require('electron');
+const {app,BrowserWindow,Menu,shell,screen,ipcMain,session}=require('electron');
 const fs=require('fs'),path=require('path');
 const APP_URL='https://arjunraolearning-alt.github.io/Nocturne/';
 const HOST='arjunraolearning-alt.github.io';
@@ -33,7 +33,7 @@ function createWindow(){
   win=new BrowserWindow({
     ...loadState(),minWidth:820,minHeight:560,title:'Nocturne',show:false,
     backgroundColor:'#08080b',titleBarStyle:'hiddenInset',trafficLightPosition:{x:18,y:18},
-    webPreferences:{backgroundThrottling:false,contextIsolation:true,sandbox:true,spellcheck:false}
+    webPreferences:{backgroundThrottling:false,contextIsolation:true,sandbox:true,spellcheck:false,preload:path.join(__dirname,'preload.js')}
   });
   win.loadURL(APP_URL);
   win.once('ready-to-show',()=>win.show());
@@ -48,12 +48,52 @@ function createWindow(){
   win.on('resize',saveSoon);win.on('move',saveSoon);
 }
 
+
+// ---- YouTube sign-in: YouTube Premium removes ads only when YouTube sees you are signed in ----
+let signWin=null;
+const SIGNIN_URL='https://accounts.google.com/ServiceLogin?service=youtube&passive=true&continue='+encodeURIComponent('https://www.youtube.com/');
+async function ytSignedIn(){
+  try{const c=await session.defaultSession.cookies.get({url:'https://www.youtube.com'});return c.some(x=>['LOGIN_INFO','SAPISID','__Secure-3PSID'].includes(x.name))}catch{return false}
+}
+function openSignIn(){
+  return new Promise(resolve=>{
+    if(signWin){signWin.focus();return resolve(false)}
+    let done=false;const finish=v=>{if(!done){done=true;resolve(v)}};
+    signWin=new BrowserWindow({width:500,height:720,title:'Sign in to YouTube',parent:win||undefined,backgroundColor:'#ffffff',
+      webPreferences:{contextIsolation:true,sandbox:true}});
+    signWin.webContents.setWindowOpenHandler(({url})=>{shell.openExternal(url);return{action:'deny'}});
+    const check=async url=>{
+      try{if(new URL(url).host==='www.youtube.com'&&await ytSignedIn()){const w=signWin;signWin=null;if(w&&!w.isDestroyed())w.close();finish(true);if(win)win.webContents.reload()}}catch{}
+    };
+    signWin.webContents.on('did-navigate',(e,url)=>check(url));
+    signWin.on('closed',async()=>{signWin=null;finish(await ytSignedIn())});
+    signWin.loadURL(SIGNIN_URL);
+  });
+}
+async function signOut(){
+  const s=session.defaultSession;
+  try{
+    const all=await s.cookies.get({});
+    for(const c of all){const d=c.domain.replace(/^\./,'');
+      if(/(^|\.)(youtube\.com|google\.com|google\.co\.in|googleusercontent\.com)$/.test(d)){
+        await s.cookies.remove((c.secure?'https://':'http://')+d+c.path,c.name).catch(()=>{})}}
+  }catch{}
+  if(win)win.webContents.reload();
+  return true;
+}
+ipcMain.handle('yt-signin',()=>openSignIn());
+ipcMain.handle('yt-signout',()=>signOut());
+ipcMain.handle('yt-status',()=>ytSignedIn());
+
 function buildMenu(){
   const go=v=>()=>{show();run(`go('${v}')`)};
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label:'Nocturne',submenu:[
       {role:'about'},{type:'separator'},
       {label:'Settings…',accelerator:'CmdOrCtrl+,',click:go('settings')},
+      {type:'separator'},
+      {label:'Sign in to YouTube…',click:()=>openSignIn()},
+      {label:'Sign Out of YouTube',click:()=>signOut()},
       {type:'separator'},{role:'hide'},{role:'hideOthers'},{role:'unhide'},{type:'separator'},{role:'quit'}]},
     {role:'editMenu'},
     {label:'Playback',submenu:[
