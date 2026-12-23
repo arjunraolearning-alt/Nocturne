@@ -559,6 +559,8 @@ function trackMenu(t,x,y,o={}){const canList=o.list&&o.list.length>1&&!o.own&&!o
 let player,ready=false,now=null,playing=false,ctx={list:[],i:-1,name:'',seen:new Set()},backStack=[],playedMark=false,seeking=false,sleepT=null,sleepEnd=false,sleepOn=false,posTick=0,pendingPlay=null;
 function setCtx(list,i,name){ctx={list:[...list],i,name:name||'',seen:new Set([i])};db.ctx={name:ctx.name,i,list:ctx.list.slice(0,300).map(slim)};save()}
 function playFrom(list,i,name){setCtx(list,i,name);playTrack(list[i])}
+/* a song played from the queue joins the play order, so Repeat all loops it too */
+function joinCtx(t){const at=ctx.i+1;ctx.list.splice(at,0,t);ctx.seen=new Set([...ctx.seen].map(i=>i>=at?i+1:i));ctx.i=at;ctx.seen.add(at);db.ctx={name:ctx.name,i:ctx.i,list:ctx.list.slice(0,300).map(slim)}}
 /* tapping a song plays only that song (own playlists and Liked Songs play through) */
 function playOne(t,name){if(t.bad)return toast("This video can't be played in apps");setCtx([t],0,name||'');playTrack(t)}
 const au=new Audio();au.preload='auto';let curURL=null;
@@ -593,7 +595,7 @@ function playTrack(t,o={}){
 function next(auto){
  if(auto&&db.repeat===2){E.seek(0);E.play();return}
  if(auto&&sleepEnd){sleepEnd=false;sleepOn=false;updateBarState();toast('Sleep timer: paused');return}
- if(db.queue.length){const t=db.queue.shift();save();renderQueue();return playTrack(t)}
+ if(db.queue.length){const t=db.queue.shift();joinCtx(t);save();renderQueue();return playTrack(t)}
  const L=ctx.list;if(!L.length)return;let n=ctx.i;const ok=i=>!L[i]?.bad;
  if(db.shuffle){const cands=()=>L.map((_,i)=>i).filter(i=>i!==ctx.i&&ok(i)&&!ctx.seen.has(i));let c=cands();
   if(!c.length&&db.repeat===1){ctx.seen=new Set([ctx.i]);c=cands()}
@@ -712,7 +714,7 @@ addEventListener('popstate',onBack);
 function upNextParts(compact){const parts=[];
  if(!compact&&now)parts.push(el('div',{class:'qh'},el('span',{},'Now Playing')),trackRow(now,0,[now],{ctxName:ctx.name,noDrag:1}));
  parts.push(el('div',{class:'qh'},el('span',{},'Up Next'),db.queue.length?el('button',{onclick:()=>{db.queue=[];save();renderQueue();renderNpQ()}},'Clear'):null));
- if(db.queue.length)db.queue.forEach((t,i)=>parts.push(trackRow(t,i,db.queue,{ctxName:'Queue',onRemove:()=>{db.queue.splice(i,1);save();renderQueue();renderNpQ()},removeLabel:'Remove from Queue',reorder:(a,c)=>{const[x]=db.queue.splice(a,1);db.queue.splice(c,0,x);save();renderQueue();renderNpQ()},playIdx:(j)=>{const[x]=db.queue.splice(j,1);save();playTrack(x)}})));
+ if(db.queue.length)db.queue.forEach((t,i)=>parts.push(trackRow(t,i,db.queue,{ctxName:'Queue',onRemove:()=>{db.queue.splice(i,1);save();renderQueue();renderNpQ()},removeLabel:'Remove from Queue',reorder:(a,c)=>{const[x]=db.queue.splice(a,1);db.queue.splice(c,0,x);save();renderQueue();renderNpQ()},playIdx:(j)=>{const[x]=db.queue.splice(j,1);joinCtx(x);save();playTrack(x)}})));
  else parts.push(el('div',{class:'loading'},'Use “Play Next” or “Add to Queue” on any song.'));
  const rest=ctx.list.slice(ctx.i+1,ctx.i+31);
  if(rest.length){parts.push(el('div',{class:'qh'},el('span',{},ctx.name?`Next from ${ctx.name}`:'Next')));rest.forEach((t,j)=>parts.push(trackRow(t,ctx.i+1+j,ctx.list,{ctxName:ctx.name,keepCtx:1})))}
