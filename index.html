@@ -489,7 +489,7 @@ function genArt(seed,hue){const k=seed+'|'+hue;if(artCache[k])return artCache[k]
  return artCache[k]='data:image/svg+xml,'+encodeURIComponent(svg)}
 const isLoc=id=>typeof id==='string'&&id.startsWith('loc_');
 const isDemoId=id=>typeof id==='string'&&id.startsWith('dm');
-const thumb=id=>isLoc(id)?genArt(id):isDemoId(id)?genArt(id,DEMO_HUE[id]):DEMO?genArt(id):`https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+const thumb=id=>isLoc(id)||String(id).startsWith('ext_')?genArt(id):isDemoId(id)?genArt(id,DEMO_HUE[id]):DEMO?genArt(id):`https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
 const EQ='<span class="eq"><i></i><i></i><i></i></span>';
 let DEMO_HUE={};
 
@@ -558,16 +558,16 @@ function trackMenu(t,x,y,o={}){const canList=o.list&&o.list.length>1&&!o.own&&!o
 /* ---------- player ---------- */
 let player,ready=false,now=null,playing=false,ctx={list:[],i:-1,name:'',seen:new Set()},backStack=[],playedMark=false,seeking=false,sleepT=null,sleepEnd=false,sleepOn=false,posTick=0,pendingPlay=null;
 function setCtx(list,i,name){ctx={list:[...list],i,name:name||'',seen:new Set([i])};db.ctx={name:ctx.name,i,list:ctx.list.slice(0,300).map(slim)};save()}
-function playFrom(list,i,name){setCtx(list,i,name);playTrack(list[i])}
+function playFrom(list,i,name){if(REMOTE&&list[i]&&!list[i].local){setCtx(list,i,name);return rSend(list.slice(i),name)}setCtx(list,i,name);playTrack(list[i])}
 /* a song played from the queue joins the play order, so Repeat all loops it too */
 function joinCtx(t){const at=ctx.i+1;ctx.list.splice(at,0,t);ctx.seen=new Set([...ctx.seen].map(i=>i>=at?i+1:i));ctx.i=at;ctx.seen.add(at);db.ctx={name:ctx.name,i:ctx.i,list:ctx.list.slice(0,300).map(slim)}}
 /* tapping a song plays only that song (own playlists and Liked Songs play through) */
-function playOne(t,name){if(t.bad)return toast("This video can't be played in apps");setCtx([t],0,name||'');playTrack(t)}
+function playOne(t,name){if(t.bad)return toast("This video can't be played in apps");setCtx([t],0,name||'');if(REMOTE&&!t.local)return rSend([t],name);playTrack(t)}
 const au=new Audio();au.preload='auto';let curURL=null;
 const E={
- time(){try{return now?.local?au.currentTime||0:(ready?player.getCurrentTime()||0:0)}catch{return 0}},
- dur(){try{return now?.local?(isFinite(au.duration)?au.duration:0):(ready?player.getDuration()||0:0)}catch{return 0}},
- seek(s){if(now?.local){try{au.currentTime=Math.max(0,s)}catch{}}else if(ready)player.seekTo(Math.max(0,s),true)},
+ time(){if(REMOTE&&now&&!now.local)return rs.pos+(rs.playing?(performance.now()-rs.at)/1000:0);try{return now?.local?au.currentTime||0:(ready?player.getCurrentTime()||0:0)}catch{return 0}},
+ dur(){if(REMOTE&&now&&!now.local)return rs.dur||now.dur||0;try{return now?.local?(isFinite(au.duration)?au.duration:0):(ready?player.getDuration()||0:0)}catch{return 0}},
+ seek(s){if(REMOTE&&now&&!now.local){rCtl('seek',{pos:Math.max(0,s)*1000});rs.pos=s;rs.at=performance.now();return}if(now?.local){try{au.currentTime=Math.max(0,s)}catch{}}else if(ready)player.seekTo(Math.max(0,s),true)},
  play(){if(now?.local)au.play().catch(()=>{});else if(ready)player.playVideo()},
  pause(){if(now?.local)au.pause();else if(ready)player.pauseVideo()},
  vol(v){au.volume=v/100;if(ready)player.setVolume(v)},
@@ -582,9 +582,9 @@ const auState=on=>{if(!now?.local)return;playing=on;updateBarState();if('mediaSe
 au.addEventListener('playing',()=>auState(true));au.addEventListener('pause',()=>auState(false));
 au.addEventListener('ended',()=>{if(now?.local)next(true)});
 au.addEventListener('error',()=>{if(now?.local&&au.getAttribute('src')){toast("Couldn't play that file. Skipping…");setTimeout(()=>next(true),700)}});
-function playAll(list,shuffle,name){const L=list.filter(t=>!t.bad);if(!L.length)return toast('Nothing to play');db.shuffle=shuffle;save();const i=shuffle?Math.floor(Math.random()*L.length):0;syncBar();playFrom(L,i,name)}
+function playAll(list,shuffle,name){const L=list.filter(t=>!t.bad);if(!L.length)return toast('Nothing to play');db.shuffle=shuffle;save();if(REMOTE&&!L[0].local){const O=shuffle?[...L].sort(()=>Math.random()-.5):L;syncBar();return playFrom(O,0,name)}const i=shuffle?Math.floor(Math.random()*L.length):0;syncBar();playFrom(L,i,name)}
 function playTrack(t,o={}){
- if(!t)return;if(!t.local&&!ready){pendingPlay=t;toast('Player is still loading…');return}
+ if(!t)return;if(REMOTE&&!t.local)return rSend([t],ctx.name);if(!t.local&&!ready){pendingPlay=t;toast('Player is still loading…');return}
  if(now&&!o.back&&now.id!==t.id){backStack.push(now);if(backStack.length>60)backStack.shift()}
  now=t;playedMark=false;
  if(t.local){try{ready&&player.pauseVideo()}catch{}loadLocal(t,0,true)}
@@ -593,6 +593,7 @@ function playTrack(t,o={}){
  if(db.history[0]?.id!==t.id)db.history=[slim(t),...db.history].slice(0,150);
  db.last={t:slim(t),pos:0};save();enrich([t,...ctx.list.slice(ctx.i,ctx.i+12)]);updateNowUI()}
 function next(auto){
+ if(REMOTE&&now&&!now.local){if(!auto)rCtl('next');return}
  if(auto&&db.repeat===2){E.seek(0);E.play();return}
  if(auto&&sleepEnd){sleepEnd=false;sleepOn=false;updateBarState();toast('Sleep timer: paused');return}
  if(db.queue.length){const t=db.queue.shift();joinCtx(t);save();renderQueue();return playTrack(t)}
@@ -602,8 +603,9 @@ function next(auto){
   if(!c.length)return auto?undefined:toast('End of list');n=c[Math.floor(Math.random()*c.length)]}
  else{let k=0;do{n++;k++;if(n>=L.length){if(db.repeat===1)n=0;else return auto?undefined:toast('End of list')}}while(!ok(n)&&k<=L.length);if(!ok(n))return}
  ctx.i=n;ctx.seen.add(n);playTrack(L[n])}
-function prev(){if(!now)return;if(E.time()>3||!backStack.length){E.seek(0);return}const t=backStack.pop();const i=ctx.list.findIndex(x=>x.id===t.id);if(i>=0)ctx.i=i;playTrack(t,{back:true})}
+function prev(){if(!now)return;if(REMOTE&&!now.local){if(E.time()>3)E.seek(0);else rCtl('prev');return}if(E.time()>3||!backStack.length){E.seek(0);return}const t=backStack.pop();const i=ctx.list.findIndex(x=>x.id===t.id);if(i>=0)ctx.i=i;playTrack(t,{back:true})}
 function toggle(){if(!now){if(db.queue.length)return next();return toast('Pick a song first')}
+ if(REMOTE&&!now.local){if(!rs.active)return rSend([now],ctx.name);rCtl(playing?'pause':'play');playing=!playing;updateBarState();return}
  if(now.local){if(!au.getAttribute('src'))return loadLocal(now,db.last?.pos||0,true);au.paused?au.play().catch(()=>{}):au.pause();return}
  if(!ready)return;const s=player.getPlayerState();if(s===1||s===3)player.pauseVideo();else player.playVideo()}
 function setSleep(min){clearTimeout(sleepT);sleepEnd=false;sleepOn=false;
@@ -616,6 +618,38 @@ function barMenu(e){const r=e.currentTarget.getBoundingClientRect();menu([
  ...(now?[{sep:1},{label:'Add to Playlist',sub:plSub([now])},...(now.ch?[{label:'Go to Artist',fn:()=>go('channel',{id:now.ch,name:now.by})}]:[])]:[]),
  {sep:1},{label:'Keyboard Shortcuts',fn:()=>go('settings')},
  ...(now&&ytLink(now)?[{label:'Open on YouTube',fn:()=>window.open('https://www.youtube.com/watch?v='+now.id,'_blank')}]:[])],r.right-230,r.top-8,true)}
+
+
+/* ---------- Android: Nocturne as a remote for the YouTube app ----------
+   YouTube's own app plays (with the user's Premium, screen locked or not).
+   Nocturne sends it songs and shows and controls what it plays. */
+const RP=(()=>{try{const C=window.Capacitor;return C&&C.isNativePlatform&&C.isNativePlatform()&&C.getPlatform()==='android'?C.Plugins.YtRemote||null:null}catch{return null}})();
+let REMOTE=!!RP&&db.remote!==false;
+let rs={active:false,playing:false,pos:0,dur:0,title:'',artist:'',at:0},rExpect=[],rGrace=0,rLast='',rAsked=false;
+const rNorm=x=>String(x||'').toLowerCase().replace(/&amp;/g,'&').replace(/[^\p{L}\p{N}]+/gu,'');
+async function rCtl(action,extra={}){try{await RP.control({action,...extra})}catch{toast('Start a song first. YouTube is not playing.')}}
+async function rAccess(){try{const r=await RP.isAccessGranted();if(!r.youtubeInstalled)toast('Install the YouTube app for the best result');if(r.granted)return true}catch{return true}
+ if(rAsked)return false;rAsked=true;
+ if(await modal({title:'Let Nocturne show what YouTube plays',text:'Turn on Notification access for Nocturne. Android then lets Nocturne show the song and control play, pause and skip. Nocturne reads no notifications.',ok:'Open settings'}))try{await RP.openAccessSettings()}catch{}
+ return false}
+function bookkeep(t){db.recent=[slim(t),...db.recent.filter(x=>x.id!==t.id)].slice(0,60);if(db.history[0]?.id!==t.id)db.history=[slim(t),...db.history].slice(0,150);db.last={t:slim(t),pos:0};playedMark=false;save()}
+async function rSend(tracks,name){const L=tracks.filter(t=>t&&!t.bad&&!t.local).slice(0,50);if(!L.length)return toast('Nothing to play');
+ await rAccess();
+ rExpect=L;rGrace=Date.now()+9000;rLast='';if(now&&now.id!==L[0].id){backStack.push(now);if(backStack.length>60)backStack.shift()}
+ now=L[0];const i=ctx.list.findIndex(x=>x.id===now.id);if(i>=0)ctx.i=i;bookkeep(now);rs={...rs,pos:0,dur:now.dur||0,at:performance.now(),playing:true};playing=true;
+ updateNowUI();toast(L.length>1?`Playing ${L.length} songs in YouTube`:'Playing in YouTube');
+ try{await RP.playList({ids:L.map(t=>t.id),returnAfter:true})}catch(e){toast("Couldn't open the YouTube app")}
+ enrich(L)}
+function rFind(title){const n=rNorm(title);if(!n)return null;const pool=[...rExpect,...ctx.list];return pool.find(t=>rNorm(t.title)===n)||pool.find(t=>{const m=rNorm(t.title);return m.length>5&&(n.includes(m)||m.includes(n))})||null}
+async function rPoll(){if(!REMOTE)return;let s;try{s=await RP.getState()}catch{return}
+ if(!s.active){if(rs.active){rs.active=false;if(now&&!now.local){playing=false;updateBarState()}}return}
+ rs={active:true,playing:!!s.playing,pos:(s.position||0)/1000,dur:(s.duration||0)/1000,title:s.title||'',artist:s.artist||'',at:performance.now()};
+ if(s.title&&s.title!==rLast){rLast=s.title;const m=rFind(s.title);
+  if(m){if(now?.id!==m.id){if(now)backStack.push(now);now=m;const i=ctx.list.findIndex(x=>x.id===m.id);if(i>=0)ctx.i=i;bookkeep(m);updateNowUI()}}
+  else if(rExpect.length&&Date.now()>rGrace){rCtl('pause');rExpect=[];toast('YouTube started a song you didn’t pick, so Nocturne paused it')}
+  else if(!rExpect.length){now={id:'ext_'+hash(s.title),title:s.title,by:s.artist||'',dur:Math.round(rs.dur)};updateNowUI()}}
+ if(now&&!now.local&&playing!==rs.playing){playing=rs.playing;updateBarState()}}
+function remoteStart(){setInterval(rPoll,1000);rPoll();document.addEventListener('visibilitychange',()=>{if(!document.hidden)rPoll()})}
 
 /* ---------- now-playing ui ---------- */
 function syncBar(){
@@ -632,7 +666,7 @@ function updateNowUI(){
  $('#nptitle').textContent=now?now.title:'';$('#npartist').textContent=now?now.by:'';$('#npfrom').textContent=ctx.name||'Nocturne';
  $('#npbg').style.backgroundImage=art?`url("${art}")`:'';
  const amb=$('#amb');if(now){amb.style.backgroundImage=`url("${art}")`;amb.classList.remove('off')}else amb.classList.add('off');
- const showArt=now&&(now.local||DEMO);$('#vtile').style.backgroundImage=showArt?`url("${art}")`:'';$('#npart').style.backgroundImage=showArt?`url("${art}")`:'';
+ const showArt=now&&(now.local||DEMO||REMOTE);$('#vtile').style.backgroundImage=showArt?`url("${art}")`:'';$('#npart').style.backgroundImage=showArt?`url("${art}")`:'';
  $('#vtile').innerHTML=now?'':I.note;
  $('#fake').style.backgroundImage=DEMO&&now?`url("${art}")`:'';
  document.title=now?`${now.title} — Nocturne`:'Nocturne';
@@ -640,7 +674,7 @@ function updateNowUI(){
  syncBar();updateBarState();renderQueue();renderNpQ();renderSide();placeStage();if(npOpen)loadLyrics()}
 function setRange(r,pct){r.style.setProperty('--p',pct+'%')}
 function tick(){
- if(!now||(!now.local&&!ready))return;const cur=E.time();let dur=E.dur();
+ if(!now||(!now.local&&!ready&&!REMOTE))return;const cur=E.time();let dur=E.dur();
  if(dur&&!now.dur){now.dur=Math.round(dur)}dur=dur||now.dur||0;
  if(!seeking){const pc=dur?cur/dur*100:0;[$('#seek'),$('#seek2')].forEach(r=>{r.value=pc*10;setRange(r,pc)});$('#tnow').textContent=$('#tnow2').textContent=fmt(cur);$('#tleft').textContent=$('#tleft2').textContent='-'+fmt(Math.max(0,dur-cur))}
  if(playing&&!playedMark&&cur>=Math.min(30,(dur||60)/2)){playedMark=true;const e=db.plays[now.id]||{n:0,t:slim(now)};e.n++;e.t=slim(now);db.plays[now.id]=e;save()}
@@ -698,7 +732,7 @@ function setNP(open){npOpen=open;$('#np').hidden=!open;$('#blyr').classList.togg
 const isMobile=()=>matchMedia('(max-width:760px)').matches;
 const isRail=()=>matchMedia('(max-width:1100px) and (min-width:761px)').matches;
 function placeStage(){const s=$('#stage');
- if(!now||now.local){s.style.visibility='hidden';return}
+ if(!now||now.local||REMOTE){s.style.visibility='hidden';return}
  s.style.visibility='visible';
  if(!npOpen&&(isMobile()||isRail())){const d=$('#dock').getBoundingClientRect(),w=200,h=200;s.style.left=(innerWidth-w-(isMobile()?12:20))+'px';s.style.top=(d.top-h-12)+'px';s.style.width=w+'px';s.style.height=h+'px';s.style.borderRadius='16px';return}
  const t=npOpen?$('#npart'):$('#vtile');const r=t.getBoundingClientRect();s.style.left=r.left+'px';s.style.top=r.top+'px';s.style.width=r.width+'px';s.style.height=Math.max(200,r.height)+'px';s.style.borderRadius=npOpen?'22px':'16px'}
@@ -714,6 +748,7 @@ addEventListener('popstate',onBack);
 function upNextParts(compact){const parts=[];
  if(!compact&&now)parts.push(el('div',{class:'qh'},el('span',{},'Now Playing')),trackRow(now,0,[now],{ctxName:ctx.name,noDrag:1}));
  parts.push(el('div',{class:'qh'},el('span',{},'Up Next'),db.queue.length?el('button',{onclick:()=>{db.queue=[];save();renderQueue();renderNpQ()}},'Clear'):null));
+ if(REMOTE&&db.queue.length)parts.push(el('div',{class:'row',style:'margin:2px 10px 10px'},el('button',{class:'btn primary',onclick:()=>{const q=db.queue.splice(0);save();renderQueue();renderNpQ();rSend(q,'Queue')}},ico('play'),'Play queue in YouTube')));
  if(db.queue.length)db.queue.forEach((t,i)=>parts.push(trackRow(t,i,db.queue,{ctxName:'Queue',onRemove:()=>{db.queue.splice(i,1);save();renderQueue();renderNpQ()},removeLabel:'Remove from Queue',reorder:(a,c)=>{const[x]=db.queue.splice(a,1);db.queue.splice(c,0,x);save();renderQueue();renderNpQ()},playIdx:(j)=>{const[x]=db.queue.splice(j,1);joinCtx(x);save();playTrack(x)}})));
  else parts.push(el('div',{class:'loading'},'Use “Play Next” or “Add to Queue” on any song.'));
  const rest=ctx.list.slice(ctx.i+1,ctx.i+31);
@@ -901,7 +936,7 @@ views.ypl=()=>{const{id}=view.a;const body=el('div',{},el('div',{class:'loading'
 const ACCENTS=['#fa2d48','#8b7cff','#0a84ff','#30d158','#ff9f0a','#ff5fa2'];
 const REGIONS=['US','IN','GB','CA','AU','DE','FR','JP','KR','BR','MX','ID','PH','AE'];
 function applyAccent(){document.documentElement.style.setProperty('--accent',db.accent)}
-views.settings=()=>{const w=page(el('h1',{style:'margin:10px 0 20px'},'Settings'));const pc=premiumCard(true);if(pc)w.append(pc);
+views.settings=()=>{const w=page(el('h1',{style:'margin:10px 0 20px'},'Settings'));if(RP)w.append(remoteCard());const pc=premiumCard(true);if(pc)w.append(pc);
  if(DEMO)w.append(el('div',{class:'box'},el('h3',{},'Demo mode'),el('p',{},'Claude blocks outside websites, so YouTube can’t play here. Songs in this preview are sample tracks with no sound. Your own audio files in Offline Songs play for real.'),el('p',{},'The downloaded app finds YouTube by itself and plays real music.')));
  else{const keyIn=el('input',{class:'field',type:'password',placeholder:'Paste your YouTube Data API v3 key',value:db.key,spellcheck:'false'});
   w.append(el('div',{class:'box'},el('h3',{},'YouTube API key'),el('p',{},db.key?'Saved on this device. You only enter it once.':'Needed for search and charts. Playing a pasted link works without it.'),el('div',{class:'row'},keyIn,el('button',{class:'btn primary',onclick:async()=>{db.key=keyIn.value.trim();save();if(!db.key)return toast('Key removed');try{await api('videos',{part:'id',id:'dQw4w9WgXcQ'},0);toast('Key works ✓')}catch(e){toast(e.message)}}},'Save and test'))))}
@@ -913,6 +948,10 @@ views.settings=()=>{const w=page(el('h1',{style:'margin:10px 0 20px'},'Settings'
    el('button',{class:'btn',onclick:async()=>{if(await modal({title:'Reset library?',text:'Deletes your playlists, likes, history and play counts. Your API key stays.',ok:'Reset',danger:1})){const k=db.key;db={...DEF,key:k,accent:db.accent};save();flush();location.reload()}}},'Reset library'))));
  w.append(el('div',{class:'box'},el('h3',{},'Keyboard shortcuts'),el('div',{class:'kbd'},...[['Space','Play / pause'],['→  ←','Skip 10 seconds'],['⇧→  ⇧←','Next / previous song'],['↑  ↓','Volume'],['L','Like the current song'],['S  /  R','Shuffle / repeat'],['Q','Up Next'],['N','Now Playing and lyrics'],['/','Search'],['Esc','Close panels']].flatMap(([a,b])=>[el('b',{},a),el('span',{},b)]))));
  w.append(el('p',{class:'note'},'Nocturne plays through YouTube’s official player, so the video stays visible and YouTube’s terms apply.'));return w};
+function remoteCard(){const st=el('p',{},'Checking…');RP.isAccessGranted().then(r=>{st.textContent=(r.granted?'✓ Notification access is on.':'Notification access is off. Nocturne can send songs, but can’t show or control them.')+(r.youtubeInstalled?'':' The YouTube app is not installed.')}).catch(()=>{st.textContent=''});
+ return el('div',{class:'box'},el('h3',{},'Play through the YouTube app'),el('p',{},'YouTube songs play in the YouTube app, with your Premium: no ads, and they keep playing when the screen locks. Nocturne shows and controls them. Your offline songs play in Nocturne.'),st,
+  el('div',{class:'row'},el('button',{class:'btn'+(REMOTE?' primary':''),onclick:()=>{REMOTE=!REMOTE;db.remote=REMOTE;save();toast(REMOTE?'On. Restart Nocturne to finish.':'Off. Restart Nocturne to finish.');render(true)}},REMOTE?'On':'Off'),el('button',{class:'btn',onclick:()=>RP.openAccessSettings()},'Notification access')),
+  el('p',{class:'note'},'Once, in the YouTube app: turn off Autoplay (the switch at the top of the video), and check Settings → Background & downloads → Background play is on.'))}
 function exportBackup(){const s=JSON.stringify(db,null,1);
  if(DEMO){navigator.clipboard?.writeText(s).then(()=>toast('Backup copied. Paste it into a text file to keep it.'),()=>toast('Copy was blocked'));return}
  const a=el('a',{href:URL.createObjectURL(new Blob([s],{type:'application/json'})),download:'nocturne-backup.json'});document.body.append(a);a.click();a.remove();toast('Backup saved')}
@@ -1027,7 +1066,7 @@ const setI=(id,n)=>{$(id).innerHTML=I[n]};
 $('#back').onclick=back;$('#bset').onclick=()=>view.n==='settings'||go('settings');$('#newpl').onclick=()=>newPlaylist().then(p=>p&&go('pl',{id:p.id}));
 $('#bplay').onclick=toggle;$('#bnext').onclick=()=>next();$('#bprev').onclick=prev;
 const shufT=()=>{db.shuffle=!db.shuffle;if(db.shuffle)ctx.seen=new Set([ctx.i]);save();syncBar();toast(db.shuffle?'Shuffle on':'Shuffle off')};
-const repT=()=>{db.repeat=(db.repeat+1)%3;save();syncBar();toast(['Repeat off','Repeat all','Repeat one'][db.repeat])};
+const repT=()=>{if(REMOTE&&now&&!now.local)return toast('On this phone, set repeat in the YouTube app');db.repeat=(db.repeat+1)%3;save();syncBar();toast(['Repeat off','Repeat all','Repeat one'][db.repeat])};
 $('#bshuf').onclick=shufT;$('#brep').onclick=repT;$('#nshuf').onclick=shufT;$('#nrep').onclick=repT;
 $('#lheart').onclick=e=>{e.stopPropagation();now&&toggleLike(now)};$('#nheart').onclick=()=>now&&toggleLike(now);
 $('#lcd').onclick=e=>{if(!e.target.closest('button')&&now)openNP()};
@@ -1059,6 +1098,7 @@ if(db.last?.t?.local){now=db.last.t;const L=db.ctx?.list||[];const i=L.findIndex
 applyAccent();syncBar();updateBarState();
 /* start: demo inside Claude; real YouTube everywhere else (falls back to demo if YouTube can't load) */
 if(DEMO)startDemo();
+else if(REMOTE){render();updateNowUI();remoteStart()}
 else{render();updateNowUI();const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=()=>{if(!ready){toast('YouTube could not load. Running the demo.');startDemo()}};document.head.append(s)}
 </script>
 </body></html>
