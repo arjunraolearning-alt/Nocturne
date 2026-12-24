@@ -29,6 +29,24 @@ jobs:
           java-version: 17
       - run: npm install
       - run: npx cap add android
+      - name: Add the YouTube remote (Android code)
+        run: |
+          D=android/app/src/main/java/local/nocturne/player
+          ls $D
+          cp android-MainActivity.java $D/MainActivity.java
+          cp android-NocListener.java $D/NocListener.java
+          cp android-YtRemotePlugin.java $D/YtRemotePlugin.java
+          python3 - <<'PY'
+          p='android/app/src/main/AndroidManifest.xml'
+          s=open(p).read()
+          svc='<service android:name=".NocListener" android:label="Nocturne" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>'
+          if 'NocListener' not in s:
+              s=s.replace('</application>',svc+'</application>',1)
+          if '<queries>' not in s:
+              s=s.replace('</manifest>','<queries><package android:name="com.google.android.youtube"/><package android:name="com.google.android.apps.youtube.music"/><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent></queries></manifest>',1)
+          open(p,'w').write(s)
+          print(s)
+          PY
       - name: App icon (optional)
         continue-on-error: true
         run: npx capacitor-assets generate --android --iconBackgroundColor '#fa2d48' --iconBackgroundColorDark '#fa2d48'
